@@ -70,7 +70,7 @@ void CPropStatic::Spawn( void )
 	pev->takedamage = DAMAGE_NO;
 	pev->movetype = MOVETYPE_NONE;
 
-	// spawnflag 4: solid bounding box (as env_model's SF_ENVMODEL_SOLID)
+	// spawnflag 4: solid bounding box
 	if( pev->spawnflags & 4 )
 		pev->solid = SOLID_BBOX;
 	else
