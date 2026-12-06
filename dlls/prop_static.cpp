@@ -41,7 +41,7 @@ void CPropStatic::KeyValue( KeyValueData *pkvd )
 	if( FStrEq( pkvd->szKeyName, "solid" ))
 	{
 		// BSP-reported solidity: 0 not solid, 2 use bounding box
-		pev->spawnflags |= ( atoi( pkvd->szValue ) != 0 ) ? SF_ENVMODEL_SOLID : 0;
+		pev->spawnflags |= ( atoi( pkvd->szValue ) != 0 ) ? 4 : 0; // 4 == solid
 		pkvd->fHandled = TRUE;
 		return;
 	}
@@ -70,8 +70,8 @@ void CPropStatic::Spawn( void )
 	pev->takedamage = DAMAGE_NO;
 	pev->movetype = MOVETYPE_NONE;
 
-	// SF_ENVMODEL_DROPTOFLOOR is not used by prop_static; keep solid flag handling
-	if( pev->spawnflags & SF_ENVMODEL_SOLID )
+	// spawnflag 4: solid bounding box (as env_model's SF_ENVMODEL_SOLID)
+	if( pev->spawnflags & 4 )
 		pev->solid = SOLID_BBOX;
 	else
 		pev->solid = SOLID_NOT;
