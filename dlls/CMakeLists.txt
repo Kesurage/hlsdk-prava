@@ -118,6 +118,7 @@ set (SVDLL_SOURCES
 	plats.cpp
 	player.cpp
 	playermonster.cpp
+	prop_static.cpp
 	python.cpp
 	rat.cpp
 	roach.cpp
@@ -140,6 +141,7 @@ set (SVDLL_SOURCES
 	tempmonster.cpp
 	tentacle.cpp
 	triggers.cpp
+	trigger_videoplayer.cpp
 	tripmine.cpp
 	turret.cpp
 	util.cpp
