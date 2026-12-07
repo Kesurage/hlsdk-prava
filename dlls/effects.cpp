@@ -4468,6 +4468,11 @@ void CEnvFog :: SendData ( Vector col, int iFadeTime, int iStartDist, int iEndDi
 
 LINK_ENTITY_TO_CLASS( env_fog, CEnvFog );
 
+// half-G: Prava (The Last Goodbye) names the same fog control
+// "env_fog_trinity" in its maps; alias it to the SOHL fog entity so its
+// density/color/external keyvalues get the full env_fog logic.
+LINK_ENTITY_TO_CLASS( env_fog_trinity, CEnvFog );
+
 //=========================================================
 // LRC - env_sky, an unreal tournament-style sky effect
 //=========================================================

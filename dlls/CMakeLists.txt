@@ -142,6 +142,7 @@ set (SVDLL_SOURCES
 	tentacle.cpp
 	triggers.cpp
 	trigger_videoplayer.cpp
+	prava_compat.cpp
 	tripmine.cpp
 	turret.cpp
 	util.cpp
