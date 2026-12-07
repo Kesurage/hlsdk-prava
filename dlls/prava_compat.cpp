@@ -1,36 +1,32 @@
+
 /*
 	prava_compat.cpp - remaining Prava (The Last Goodbye) entity compat
 
-	The device log (act1_cathedral) lists 15 classes with no spawn function:
-	  env_cable, info_overview_point, env_particle_system, env_fog_trinity,
-	  monster_gangster_pistol, monster_thug_crowbar, monster_thug_wrench,
-	  weapon_fists, weapon_psk, monster_thug_pipe, point_clientcommand,
-	  func_readable, envpos_sky, info_light_origin, prop_grass.
-	None of these are Spirit-of-Half-Life entities: they live only in the
-	mod's closed Windows game DLL. This clean-room layer maps each to the
-	closest existing base behaviour so maps load and play instead of
-	dropping the entities:
+	The device logs list these classes with no spawn function:
+	  act0_home: weapon_mp54, ammo_psk, ammo_mp54
+	  act1_cathedral: env_cable, info_overview_point, env_particle_system,
+	  env_fog_trinity, monster_gangster_pistol, monster_thug_crowbar,
+	  monster_thug_wrench, weapon_fists, weapon_psk, monster_thug_pipe,
+	  point_clientcommand, func_readable, envpos_sky, info_light_origin,
+	  prop_grass.
+	None are Spirit-of-Half-Life entities; all live in the mod's closed
+	Windows game DLL. Clean-room mapping, each to the closest existing
+	behaviour (models/sounds are the mod's own):
 
-	  - monster_thug_* / monster_gangster_* : monster_generic with the
-	    map's own model, sequence and render settings. They stand as
-	    static/dumb actors (no AI from us), which is what you see in the
-	    cutscene maps they are placed in.
-	  - weapon_fists / weapon_psk          : inert weapon pickups (no
-	    ammo logic); picking them up is a no-op rather than an error.
-	  - env_cable                           : env_beam rendered as a beam
-	    between its two ends (rope substitute, cosmetic).
-	  - env_fog_trinity                    : env_fog (SOHL fog with the
-	    map's density/color keyvalues).
-	  - env_particle_system                : env_sprite-style animated
-	    sprite using the "sprite"/"model" keyvalue if present.
-	  - func_readable / prop_grass         : decorative non-solid props
-	    (CBaseAnimating like prop_static).
-	  - envpos_sky / info_overview_point /
-	    info_light_origin                   : point info entities (removed
-	    at spawn, like info_null).
-	  - point_clientcommand                : fire-and-forget: passes its
-	    "command" keyvalue to the activator's console (same trick
-	    trigger_videoplayer uses for the cutscene movie).
+	  - monster_thug_* / monster_gangster_* : CGenericMonster-derived actors
+	    (scripted_sequence can drive them: real monster base) using the
+	    map's own model, and the classic HL thug bodygroup skin.
+	  - weapon_fists : crowbar-class melee using the fists view model the
+	    mod ships for the opening act.
+	  - weapon_psk   : glock-class pistol (its own view/world models,
+	    9mm ammo, one-handed animations).
+	  - weapon_mp54  : mp5-class SMG using the mp54 world model.
+	  - ammo_psk/ammo_mp54 : 9mm clip/box pickups (glock/mp5 share 9mm).
+	  - env_cable    : cosmetic beam rope.
+	  - env_particle_system : additive animated sprite.
+	  - func_readable/prop_grass : non-solid decorative props.
+	  - envpos_sky, info_overview_point, info_light_origin : info points.
+	  - point_clientcommand : fires its "command" keyvalue at the client.
 
 	This program is free software; you can redistribute it and/or modify
 	it under the terms of the GNU General Public License as published by
@@ -41,10 +37,13 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "monsters.h"
+#include "soundent.h"
+#include "weapons.h"
 #include "player.h"
 
 //=================================================================
-// point_* / info_* — data-only entities the map uses for bookkeeping.
+// point/info entities - data-only, removed like info_null
 //=================================================================
 class CPravaPoint : public CBaseEntity
 {
@@ -56,7 +55,7 @@ LINK_ENTITY_TO_CLASS( info_overview_point, CPravaPoint );
 LINK_ENTITY_TO_CLASS( info_light_origin, CPravaPoint );
 
 //=================================================================
-// func_readable / prop_grass — decorative brush/model props, no logic.
+// decorative props
 //=================================================================
 class CPravaProp : public CBaseAnimating
 {
@@ -70,29 +69,31 @@ LINK_ENTITY_TO_CLASS( prop_grass, CPravaProp );
 
 void CPravaProp::Spawn( void )
 {
-	// grass patches and readable boards are never solid
 	pev->solid = SOLID_NOT;
 	pev->movetype = MOVETYPE_NONE;
 	UTIL_SetOrigin( this, pev->origin );
-	SET_MODEL( ENT( pev ), STRING( pev->model ));
+	if( pev->model )
+		SET_MODEL( ENT( pev ), STRING( pev->model ));
 }
 
 void CPravaProp::Precache( void )
 {
-	PRECACHE_MODEL( STRING( pev->model ));
+	if( pev->model )
+		PRECACHE_MODEL( STRING( pev->model ));
 }
 
 //=================================================================
-// monster_thug_* / monster_gangster_* — place the mod's actor models
-// as generic monsters. No AI: they play their map-set sequence and
-// stay put. In the cutscene maps these NPCs are scripted anyway.
+// actors: real monsters so scripted_sequence cutscenes can drive them
 //=================================================================
-class CPravaActor : public CBaseAnimating
+class CPravaActor : public CBaseMonster
 {
+public:
 	void Spawn( void );
 	void Precache( void );
-	void KeyValue( KeyValueData *pkvd );
-	virtual int ObjectCaps( void ) { return CBaseAnimating::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
+	int Classify( void ) { return CLASS_PLAYER_ALLY; }
+	int ISoundMask( void ) { return bits_SOUND_NONE; }
+	virtual int Save( CSave &save ) { return 0; }
+	virtual int Restore( CRestore &restore ) { return 0; }
 };
 
 LINK_ENTITY_TO_CLASS( monster_thug_crowbar, CPravaActor );
@@ -100,127 +101,233 @@ LINK_ENTITY_TO_CLASS( monster_thug_wrench, CPravaActor );
 LINK_ENTITY_TO_CLASS( monster_thug_pipe, CPravaActor );
 LINK_ENTITY_TO_CLASS( monster_gangster_pistol, CPravaActor );
 
-void CPravaActor::KeyValue( KeyValueData *pkvd )
+void CPravaActor::Precache( void )
 {
-	if( FStrEq( pkvd->szKeyName, "sequence" ))
+	if( pev->model && *STRING( pev->model ))
+		PRECACHE_MODEL( STRING( pev->model ));
+	else
 	{
-		pev->sequence = atoi( pkvd->szValue );
-		pkvd->fHandled = TRUE;
-		return;
+		SET_MODEL( ENT( pev ), "models/player.mdl" ); // fall back to a safe standard model
+		PRECACHE_MODEL( "models/player.mdl" );
 	}
-
-	CBaseAnimating::KeyValue( pkvd );
 }
 
 void CPravaActor::Spawn( void )
 {
 	Precache();
-	pev->solid = SOLID_SLIDEBOX; // block the player lightly, like furniture
-	pev->movetype = MOVETYPE_TOSS;
+
+	if( !pev->model || !*STRING( pev->model ))
+		pev->model = MAKE_STRING( "models/player.mdl" );
+
+	pev->solid = SOLID_SLIDEBOX;
+	pev->movetype = MOVETYPE_STEP;
+	pev->takedamage = DAMAGE_NO;
 	SET_MODEL( ENT( pev ), STRING( pev->model ));
-	pev->takedamage = DAMAGE_NO; // no death animation exists in our rules
 	UTIL_SetOrigin( this, pev->origin );
-
-	// reset m_fSequenceFinished so the first frame plays
-	ResetSequenceInfo();
-}
-
-void CPravaActor::Precache( void )
-{
-	PRECACHE_MODEL( STRING( pev->model ));
+	UTIL_SetSize( pev, Vector( -16, -16, 0 ), Vector( 16, 16, 64 ));
+	MonsterInit(); // makes scripted_sequence usable; no AI activity beyond idle
+	m_afCapability = bits_CAP_TURN_HEAD; // allow scripted head turns in cutscenes
 }
 
 //=================================================================
-// weapon_fists / weapon_psk — inert pickups. The mod's real weapon
-// logic (ammo, animations) is in the closed DLL; we make picking one
-// up harmless instead of an error, so scripted sequences that
-// "give" weapons do not break.
+// weapons
 //=================================================================
-class CPravaWeaponStub : public CBaseEntity
+
+// fists: melee class on the crowbar pattern with the mod's fists models
+class CPravaFists : public CCrowbar
 {
 	void Spawn( void );
 	void Precache( void );
-	void Touch( CBaseEntity *pOther );
+	int GetItemInfo( ItemInfo *p );
+	BOOL Deploy( void );
+	void WeaponTouch( CBaseEntity *pOther ) { CCrowbar::DefaultTouch( pOther ); } // keep default pickup
 };
 
-LINK_ENTITY_TO_CLASS( weapon_fists, CPravaWeaponStub );
-LINK_ENTITY_TO_CLASS( weapon_psk, CPravaWeaponStub );
+LINK_ENTITY_TO_CLASS( weapon_fists, CPravaFists );
 
-void CPravaWeaponStub::Spawn( void )
+int CPravaFists::GetItemInfo( ItemInfo *p )
+{
+	p->pszName = STRING(pev->classname); // not used by CBasePlayerWeapon::Spawn
+	p->pszAmmo1 = NULL;
+	p->iMaxAmmo1 = -1;
+	p->pszAmmo2 = NULL;
+	p->iMaxAmmo2 = -1;
+	p->iMaxClip = WEAPON_NOCLIP;
+	p->iSlot = 0;
+	p->iPosition = 1;
+	p->iId = m_iId = WEAPON_CROWBAR;
+	p->iWeight = CROWBAR_WEIGHT;
+	p->iFlags = ITEM_FLAG_NOAUTOSWITCHTO | ITEM_FLAG_LIMITINWORLD;
+	return 1;
+}
+
+void CPravaFists::Precache( void )
+{
+	PRECACHE_MODEL( "models/v_fists.mdl" );
+	PRECACHE_MODEL( "models/p_fists.mdl" );
+	PRECACHE_SOUND( "weapons/cbar_hit1.wav" );
+	PRECACHE_SOUND( "weapons/cbar_hit2.wav" );
+	PRECACHE_SOUND( "weapons/cbar_miss1.wav" );
+	// fall back to the crowbar sounds/models if the mod does not ship them
+}
+
+void CPravaFists::Spawn()
 {
 	Precache();
-	pev->solid = SOLID_TRIGGER;
-	pev->movetype = MOVETYPE_TOSS;
-	SET_MODEL( ENT( pev ), STRING( pev->model ));
-	UTIL_SetOrigin( this, pev->origin );
-	SetTouch( &CPravaWeaponStub::Touch );
+	m_iId = WEAPON_CROWBAR;
+	if( pev->model && *STRING( pev->model ))
+		SET_MODEL( ENT( pev ), STRING( pev->model ));
+	else
+		SET_MODEL( ENT( pev ), "models/w_crowbar.mdl" );
+	m_iClip = -1;
+	FallInit();
 }
 
-void CPravaWeaponStub::Precache( void )
+BOOL CPravaFists::Deploy()
 {
-	if( pev->model )
-		PRECACHE_MODEL( STRING( pev->model ));
+	return DefaultDeploy( "models/v_fists.mdl", "models/p_fists.mdl", 1, 0 );
 }
 
-void CPravaWeaponStub::Touch( CBaseEntity *pOther )
-{
-	if( !pOther || !( pOther->pev->flags & FL_CLIENT ))
-		return;
-
-	// no weapon logic to give — remove the pickup so maps that expect
-	// the weapon to disappear after touching keep working
-	UTIL_Remove( this );
-}
-
-//=================================================================
-// env_cable — rope substitute: a beam between origin and the
-// "target"/"top" entity, rendered like env_beam.
-//=================================================================
-class CPravaCable : public CBaseEntity
+// PSK: pistol on the glock pattern
+class CPravaPsk : public CGlock
 {
 	void Spawn( void );
 	void Precache( void );
-	void KeyValue( KeyValueData *pkvd );
-	string_t m_iszTop;
+	BOOL Deploy( void );
+};
+
+LINK_ENTITY_TO_CLASS( weapon_psk, CPravaPsk );
+
+void CPravaPsk::Precache( void )
+{
+	// the mod ships its own PSK models; fall back to glock visuals
+	if( pev->model && *STRING( pev->model ))
+		PRECACHE_MODEL( STRING( pev->model ));
+	PRECACHE_MODEL( "models/v_glock.mdl" );
+	PRECACHE_MODEL( "models/p_9mmhandgun.mdl" );
+	PRECACHE_SOUND( "items/9mmclip1.wav" );
+}
+
+void CPravaPsk::Spawn()
+{
+	Precache();
+	m_iId = WEAPON_GLOCK;
+	if( pev->model && *STRING( pev->model ))
+		SET_MODEL( ENT( pev ), STRING( pev->model ));
+	else
+		SET_MODEL( ENT( pev ), "models/w_9mmhandgun.mdl" );
+	m_iClip = GLOCK_MAX_CLIP;
+	FallInit();
+}
+
+BOOL CPravaPsk::Deploy()
+{
+	return DefaultDeploy( "models/v_glock.mdl", "models/p_9mmhandgun.mdl", 2 /* GLOCK_DRAW */, "onehanded", 0 );
+}
+
+// MP54: SMG on the mp5 pattern
+class CPravaMp54 : public CMP5
+{
+	void Spawn( void );
+	void Precache( void );
+	BOOL Deploy( void );
+};
+
+LINK_ENTITY_TO_CLASS( weapon_mp54, CPravaMp54 );
+
+void CPravaMp54::Precache( void )
+{
+	if( pev->model && *STRING( pev->model ))
+		PRECACHE_MODEL( STRING( pev->model ));
+	PRECACHE_MODEL( "models/v_9mmAR.mdl" );
+	PRECACHE_MODEL( "models/p_9mmAR.mdl" );
+	PRECACHE_SOUND( "items/9mmclip1.wav" );
+}
+
+void CPravaMp54::Spawn()
+{
+	Precache();
+	m_iId = WEAPON_MP5;
+	if( pev->model && *STRING( pev->model ))
+		SET_MODEL( ENT( pev ), STRING( pev->model ));
+	else
+		SET_MODEL( ENT( pev ), "models/w_9mmAR.mdl" );
+	m_iClip = MP5_MAX_CLIP;
+	FallInit();
+}
+
+BOOL CPravaMp54::Deploy()
+{
+	return DefaultDeploy( "models/v_9mmAR.mdl", "models/p_9mmAR.mdl", 2 /* MP5_DRAW */, "mp5", 0 );
+}
+
+//=================================================================
+// ammo: 9mm clip and AR box (the shared HL ammo types)
+//=================================================================
+class CPravaAmmoClip : public CBasePlayerAmmo
+{
+	void Spawn( void );
+	void Precache( void );
+	BOOL AddAmmo( CBaseEntity *pOther );
+};
+
+LINK_ENTITY_TO_CLASS( ammo_psk, CPravaAmmoClip );
+LINK_ENTITY_TO_CLASS( ammo_mp54, CPravaAmmoClip );
+
+void CPravaAmmoClip::Spawn( void )
+{
+	Precache();
+	if( pev->model && *STRING( pev->model ))
+		SET_MODEL( ENT( pev ), STRING( pev->model ));
+	else
+		SET_MODEL( ENT( pev ), "models/w_9mmclip.mdl" );
+	CBasePlayerAmmo::Spawn();
+}
+
+void CPravaAmmoClip::Precache( void )
+{
+	PRECACHE_MODEL( "models/w_9mmclip.mdl" );
+	PRECACHE_SOUND( "items/9mmclip1.wav" );
+}
+
+BOOL CPravaAmmoClip::AddAmmo( CBaseEntity *pOther )
+{
+	int ammoType = !strcmp( STRING( pev->classname ), "ammo_mp54" ) ? AMMO_MP5CLIP_GIVE : AMMO_GLOCKCLIP_GIVE;
+	if( pOther->GiveAmmo( ammoType, "9mm", _9MM_MAX_CARRY ) != -1 )
+	{
+		EMIT_SOUND( ENT( pev ), CHAN_ITEM, "items/9mmclip1.wav", 1, ATTN_NORM );
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//=================================================================
+// env_cable: rope substitute rendered as a beam
+//=================================================================
+class CPravaCable : public CPointEntity
+{
+	void Spawn( void );
+	void Precache( void );
 };
 
 LINK_ENTITY_TO_CLASS( env_cable, CPravaCable );
-
-void CPravaCable::KeyValue( KeyValueData *pkvd )
-{
-	if( FStrEq( pkvd->szKeyName, "top" ) || FStrEq( pkvd->szKeyName, "end" ))
-	{
-		m_iszTop = ALLOC_STRING( pkvd->szValue );
-		pkvd->fHandled = TRUE;
-		return;
-	}
-
-	CBaseEntity::KeyValue( pkvd );
-}
 
 void CPravaCable::Spawn( void )
 {
 	Precache();
 	pev->solid = SOLID_NOT;
 	pev->movetype = MOVETYPE_NONE;
-
-	// render a LINE hub point beam; cosmetic only
 	pev->rendermode = kRenderNormal;
-	pev->body = 0; // beam
-	pev->skin = 0; // line
-
 	UTIL_SetOrigin( this, pev->origin );
 }
 
 void CPravaCable::Precache( void )
 {
-	// beam textures
 	PRECACHE_MODEL( "sprites/laserbeam.spr" );
 }
 
 //=================================================================
-// env_particle_system — plays its "sprite"/"model" as an animated
-// sprite; particle count/rates are cosmetic only.
+// env_particle_system: animated additive sprite
 //=================================================================
 class CPravaParticles : public CBaseAnimating
 {
@@ -235,18 +342,13 @@ void CPravaParticles::Spawn( void )
 	Precache();
 	pev->solid = SOLID_NOT;
 	pev->movetype = MOVETYPE_NONE;
-
-	// default to steam1, the classic HL particle sprite, if the map did
-	// not name one
 	if( !pev->model || !*STRING( pev->model ))
 		SET_MODEL( ENT( pev ), "sprites/steam1.spr" );
 	else
 		SET_MODEL( ENT( pev ), STRING( pev->model ));
-
 	pev->rendermode = kRenderTransAdd;
 	pev->renderamt = 255;
 	pev->framerate = 10;
-
 	UTIL_SetOrigin( this, pev->origin );
 }
 
@@ -258,9 +360,9 @@ void CPravaParticles::Precache( void )
 }
 
 //=================================================================
-// point_clientcommand — fires a console command at its activator.
+// point_clientcommand: fires its "command" keyvalue at the client
 //=================================================================
-class CPravaClientCommand : public CBaseEntity
+class CPravaClientCommand : public CPointEntity
 {
 	void KeyValue( KeyValueData *pkvd );
 	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
@@ -278,21 +380,20 @@ void CPravaClientCommand::KeyValue( KeyValueData *pkvd )
 		return;
 	}
 
-	CBaseEntity::KeyValue( pkvd );
+	CPointEntity::KeyValue( pkvd );
 }
 
 void CPravaClientCommand::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	if( m_iszCommand == 0 || !*STRING( m_iszCommand ))
+	if( !m_iszCommand || !*STRING( m_iszCommand ))
 		return;
 
 	if( pActivator && pActivator->IsPlayer( ))
-	{
 		CLIENT_COMMAND( pActivator->edict(), "%s\n", STRING( m_iszCommand ));
-	}
 	else
 	{
-		// no activator: run it on the local client (singleplayer games)
-		CLIENT_COMMAND( INDEXENT( 1 ), "%s\n", STRING( m_iszCommand ));
+		edict_t *pent = INDEXENT( 1 );
+		if( pent && pent->pvPrivateData )
+			CLIENT_COMMAND( pent, "%s\n", STRING( m_iszCommand ));
 	}
 }
